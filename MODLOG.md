@@ -980,3 +980,26 @@ The player chose the Blades on his back (over hiding them while sheathed).
   left out (logged). In every log so far the buffers were such a pair: +0x508 / +0x510, +0x2c8 / +0x2d0 (0.1.91,
   0.1.101), +0x88 / +0x90 (0.1.92), always 0x65d0 apart (181 bones). The others were 150-bone blocks the game did not
   update (0.1.92's trace) or another model's.
+- 0.1.102's test was cancelled mid-run at the player's word ("end test"); no verdict. The player meant the weapons
+  still not on his back (expected: Elden Ring draws only the weapons in the slots in use).
+
+## 0.1.103 — his hands on his weapon (2026-11-27)
+
+A month on, the session's scratch storage had been cleared; the player resent er_skeleton.json, their body part, the
+moves file, goProtoheroa00.bin and the ANM_heroa00 chunk (scratchpad in_skel44, in_part127, in_proto127,
+in_anm127; tools rewritten in scratchpad/tools). The right shoulder's skin patch did not reproduce offline (his
+moves leave the top of the right shoulder covered in every idle, walk and run frame; only a little skin shows at
+the outside of the upper arms, both in rest and in play): the cloak's swing is the main suspect; asked for an F7 /
+F8 check in game. The player asked to finish the animation: the axe floating in his own moves first.
+- gowring-core `armik`: two-bone IK on model-space poses: the elbow bends (in its own plane) to the distance wanted,
+  the whole arm turns about the shoulder onto the target, the hand (and all under it) takes the target's turn;
+  out of reach the arm points at it; a weight. Tests: reach and turn, lengths kept, shoulder fixed, out of reach,
+  weight 0 and 0.5.
+- gowring.dll `moves`: a new first mode, his moves with each arm reaching (per buffer) for the hand of the game's own
+  pose in that buffer, in his frame (C^-1 x Y[hand] x bind[hand]); the weapon, placed by the game from its own hand,
+  is then in his. The log line adds how far the hands ended from the game's. F8 order: that, his own hands, the
+  game's arms, rest, off. Settings v24 (the key's note).
+- Offline (`tools/reachtest.py`, a port, his idle body reaching for another clip's hands as a stand-in): the hands
+  reach to 0-7 cm; stretched triangles on the arms rise with the swing (15 -> 42 for walk hands, 68 run, 102 sprint),
+  at the upper arm against Spine2: his shoulder skin follows the upper arm alone. A share of the swing on the
+  clavicle (15 or 30 %) did not help. The game's real grip may be nearer his pose; to be seen in play.

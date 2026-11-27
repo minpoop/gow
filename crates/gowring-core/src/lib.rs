@@ -9,6 +9,7 @@ pub mod sheets {
     include!(concat!(env!("OUT_DIR"), "/sheets_gen.rs"));
 }
 
+pub mod armik;
 pub mod camera;
 pub mod data;
 pub mod engine;

@@ -36,8 +36,8 @@ pub struct Settings {
     pub debug_rage_key: u8,
     /// The function key that steps the close-up camera (chest, nearer, waist, off) for looking at Kratos's model.
     pub debug_camera_key: u8,
-    /// The function key that cycles Kratos's own moves (see `moves`): his moves, them with the game's arms, Elden
-    /// Ring's rest pose (a check), the game's pose.
+    /// The function key that cycles Kratos's own moves (see `moves`): his moves with his hands on his weapon, his
+    /// moves, them with the game's arms, Elden Ring's rest pose (a check), the game's pose.
     pub debug_pose_key: u8,
     /// The function key that switches the cape's swing off and on while playing (off: the cloak as built, carried by
     /// his bones), to compare the two.
@@ -139,7 +139,7 @@ impl Default for Settings {
 }
 
 /// Written into the file so a settings file from an older build can be recognised and brought forward.
-const FILE_VERSION: u32 = 23;
+const FILE_VERSION: u32 = 24;
 
 /// The values of `debug_empty_hands`, in order.
 pub const EMPTY_HANDS: [&str; 3] = ["off", "except_axe", "all"];
@@ -218,7 +218,7 @@ fn render(s: &Settings) -> String {
   "_debug_camera_key": "Keyboard key (F1 to F12) that brings the camera close to Kratos, for looking at his model: each press steps chest, nearer, waist, then back to the normal camera. Turn it with the camera stick as usual.",
 
   "debug_pose_key": "F{pkey}",
-  "_debug_pose_key": "Keyboard key (F1 to F12) that cycles Kratos's own moves: his Ragnarök idle, walk, run and sprint; the same with the game's arms (so the weapon stays in his hands); Elden Ring's plain rest pose (a check for testing); and the game's own animation.",
+  "_debug_pose_key": "Keyboard key (F1 to F12) that cycles Kratos's own moves: his Ragnarök idle, walk, run and sprint with his hands reaching for his weapon (the start); the same with his own hands (the weapon floats where the game holds it); the same with the game's arms; Elden Ring's plain rest pose (a check for testing); and the game's own animation.",
 
   "debug_empty_hands": "{empty}",
   "_debug_empty_hands": "Testing aid: \"off\" = all of Kratos's weapons show. \"except_axe\" = the Blades of Chaos, the Draupnir Spear and the Guardian Shield draw nothing (they still work), so only the Leviathan Axe shows. \"all\" = none of his weapons draw. To see his hands without a weapon model at them. Applies the next time the game starts.",
@@ -488,6 +488,7 @@ fn migrated_text(text: &str) -> Option<String> {
     if version < 23 {
         s.debug_empty_hands = 0;
     }
+    // version 24 only rewrote the pose key's note (his hands on his weapon)
     // versions 3, 7-13 and 15 only added keys (7: the runic slots; 8: the Rage key and health stones; 9: the outfit and
     // two-handing; 10: the stowed shield; 11: the close-up camera key; 12: the pose probe key; 13: the cape; 15: the
     // hair material for the fur; 16: the cape key; 17-21 only rewrote the pose key's note: the pose search, the pose check, Kratos's idle, what standing still shows, his moves):

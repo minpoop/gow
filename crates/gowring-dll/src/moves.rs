@@ -16,9 +16,10 @@
 //! between walk, run and sprint).
 //!
 //! 0.1.91-0.1.92 in play: the hands came out stretched flat; that was the retargeting's fingers (fixed in 0.1.93,
-//! `kratos_anim`), and the axe floats (the game places weapons from its own hand). The debug pose key cycles: Kratos's
-//! moves; them with the game's own arms (the hands and the weapon where the game puts them); Elden Ring's rest pose (a
-//! check that every bone takes the offsets); off. The first time each is shown, a trace reads the game's skinning
+//! `kratos_anim`), and the axe floats (the game places weapons from its own hand). From 0.1.103 each arm reaches for
+//! the hand of the game's own pose in the same buffer (`gowring_core::armik`), so the weapon is in his hands while the
+//! rest of him plays his moves. The debug pose key cycles: that; his moves with his own hands; them with the game's
+//! own arms (the clavicles down); Elden Ring's rest pose (a check that every bone takes the offsets); off. The first time each is shown, a trace reads the game's skinning
 //! and offsets at six points of the frame for 40 frames and logs, per bone group, at which points they changed
 //! (0.1.92: the game writes both at ChrIns_PostPhysics, nothing after the mod).
 
@@ -56,12 +57,15 @@ const RATE: (f32, f32) = (0.7, 1.5);
 const LOG_EVERY_S: f32 = 20.0;
 
 /// What is shown (the debug pose key cycles them).
-const MODES: [&str; 4] = ["Kratos's moves", "Kratos's moves with the game's arms", "Elden Ring's rest pose (a check)", "off: the game's pose"];
-const KRATOS: u8 = 0;
-const GAME_ARMS: u8 = 1;
-const REST: u8 = 2;
-const OFF: u8 = 3;
-static MODE: AtomicU8 = AtomicU8::new(KRATOS);
+const MODES: [&str; 5] = ["Kratos's moves, his hands on the weapon", "Kratos's moves", "Kratos's moves with the game's arms", "Elden Ring's rest pose (a check)", "off: the game's pose"];
+/// His moves, each arm reaching for where the game's own pose holds that hand (`gowring_core::armik`): the weapon,
+/// which the game places by its own hand, is in his hands (0.1.91-0.1.102: it floated beside him).
+const HANDS: u8 = 0;
+const KRATOS: u8 = 1;
+const GAME_ARMS: u8 = 2;
+const REST: u8 = 3;
+const OFF: u8 = 4;
+static MODE: AtomicU8 = AtomicU8::new(HANDS);
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static LOADED: AtomicBool = AtomicBool::new(false);
 /// The animation the game plays on the player (`aCCC_MMMMMM` as CCC x 1,000,000 + MMMMMM), from the rules tick.
@@ -119,6 +123,10 @@ struct State {
     hands: [usize; 2],
     /// The bones of both arms (the clavicles and all below them).
     arms: Vec<bool>,
+    /// Per arm: upper arm, forearm, hand, and the bones under each (each with itself), for the reach.
+    reach: Vec<([usize; 3], [Vec<usize>; 3])>,
+    /// The bind's inverse per bone.
+    unbind: Vec<[[f64; 4]; 4]>,
     /// The modes already traced, the mode last frame and how long it has been shown in full since.
     traced: u8,
     last_mode: u8,
@@ -148,6 +156,8 @@ struct State {
     t: f32,
     next_log: f32,
     relocate_at: f32,
+    /// How far a hand ended from the game's since the last log line (m): out of his arm's reach.
+    reach_miss: f32,
 }
 
 /// The moves file (`gowring_gow::kratos_anim::moves_file`, version 1 or 2): its clips, if it is for this skeleton.
@@ -244,6 +254,30 @@ pub fn step() {
                     let p = usize::try_from(b.parent).ok().filter(|p| *p < i);
                     arms[i] = b.name == "L_Clavicle" || b.name == "R_Clavicle" || p.is_some_and(|p| arms[p]);
                 }
+                // each bone's ancestors, for the bones under each arm joint
+                let under = |top: usize| -> Vec<usize> {
+                    (0..bones.len())
+                        .filter(|i| {
+                            let mut k = Some(*i);
+                            while let Some(j) = k {
+                                if j == top {
+                                    return true;
+                                }
+                                k = usize::try_from(bones[j].parent).ok().filter(|p| *p < j);
+                            }
+                            false
+                        })
+                        .collect()
+                };
+                let reach: Vec<([usize; 3], [Vec<usize>; 3])> = ["L", "R"]
+                    .iter()
+                    .filter_map(|side| {
+                        let j = [index(&format!("{side}_UpperArm"))?, index(&format!("{side}_Forearm"))?, index(&format!("{side}_Hand"))?];
+                        Some((j, [under(j[0]), under(j[1]), under(j[2])]))
+                    })
+                    .collect();
+                let bind = bind_pose(bones);
+                let unbind: Vec<[[f64; 4]; 4]> = bind.iter().map(|m| inverse(m).unwrap_or(gowring_core::armik::invert(m).unwrap_or(*m))).collect();
                 let idle = clips.iter().position(|c| c.name == "idle");
                 let mut loco: Vec<usize> = (0..clips.len()).filter(|i| clips[*i].speed > 0.1).collect();
                 loco.sort_by(|a, b| clips[*a].speed.total_cmp(&clips[*b].speed));
@@ -254,11 +288,13 @@ pub fn step() {
                         idle,
                         loco,
                         bones: bones.len(),
-                        bind: bind_pose(bones),
+                        bind,
                         hands: [l, r],
                         arms,
+                        reach,
+                        unbind,
                         traced: 0,
-                        last_mode: KRATOS,
+                        last_mode: HANDS,
                         full_s: 0.0,
                         buffers: Vec::new(),
                         last: None,
@@ -279,6 +315,7 @@ pub fn step() {
                         t: 0.0,
                         next_log: LOG_EVERY_S,
                         relocate_at: 0.0,
+                        reach_miss: 0.0,
                     });
                 }
             }
@@ -424,6 +461,28 @@ pub fn step() {
                 continue;
             }
             let c = matrix(&y[..12]);
+            // his arms reaching for the game's hands in this buffer, in his own frame (the root's skinning undone)
+            let mut k_here: Option<Vec<[f32; 12]>> = None;
+            if mode == HANDS {
+                if let Some(ci) = inverse(&c) {
+                    let mut world: Vec<[[f64; 4]; 4]> = (0..n).map(|bone| mul(&matrix(&k[bone]), &s.bind[bone])).collect();
+                    let mut kk = k.clone();
+                    let mut worst = 0.0f32;
+                    for (j, under) in &s.reach {
+                        let target = mul(&ci, &mul(&matrix(&y[j[2] * 12..j[2] * 12 + 12]), &s.bind[j[2]]));
+                        let arm = gowring_core::armik::Arm { upper: j[0], fore: j[1], hand: j[2], under_upper: &under[0], under_fore: &under[1], under_hand: &under[2] };
+                        let miss = gowring_core::armik::reach(&mut world, &arm, &target, 1.0);
+                        worst = worst.max(miss as f32);
+                        for bone in &under[0] {
+                            let m = mul(&world[*bone], &s.unbind[*bone]);
+                            kk[*bone] = std::array::from_fn(|i| m[i / 4][i % 4] as f32);
+                        }
+                    }
+                    s.reach_miss = s.reach_miss.max(worst);
+                    k_here = Some(kk);
+                }
+            }
+            let k = k_here.as_ref().unwrap_or(&k);
             let mut v = Vec::with_capacity((n - FIRST) * 12);
             let mut ok = true;
             for bone in FIRST..n {
@@ -470,7 +529,7 @@ pub fn step() {
         let anim = GAME_ANIM.load(Ordering::Relaxed);
         crate::glog!(
             "moves",
-            "shown since the start: {} ({} starts); now {} at weight {:.2}; the game plays a{:03}_{:06}, he moves {:.2} m/s ({:.2} forward), {}; {} writes, {} skipped; {}",
+            "shown since the start: {} ({} starts); now {} at weight {:.2}; the game plays a{:03}_{:06}, he moves {:.2} m/s ({:.2} forward), {}; {} writes, {} skipped; {}; hands at most {:.3} m from the game's since the last line",
             shown.join(", "),
             s.starts,
             s.current.map_or("nothing", |c| s.clips[c].name.as_str()),
@@ -482,8 +541,10 @@ pub fn step() {
             if s.calm_for >= CALM_S { "standing still" } else { "not standing still" },
             s.writes,
             s.skipped,
-            MODES[mode as usize]
+            MODES[mode as usize],
+            s.reach_miss
         );
+        s.reach_miss = 0.0;
     }
 }
 
